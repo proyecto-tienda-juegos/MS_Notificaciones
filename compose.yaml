@@ -1,0 +1,19 @@
+name: ms-notificaciones
+
+# Despliegue independiente. Este servicio no usa base de datos.
+# Uso:  cp .env.example .env   (editar valores)  ->  docker compose up -d --build
+
+services:
+  ms-notificaciones:
+    build: .
+    image: ms-notificaciones:latest
+    container_name: ms-notificaciones
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (igual que el Gateway)}
+      EUREKA_URL: ${EUREKA_URL:?Define EUREKA_URL en .env}
+      API_GATEWAY_URL: ${API_GATEWAY_URL:?Define API_GATEWAY_URL en .env}
+      # IP o dominio PUBLICO de este servicio: es lo que Eureka entrega a los demas.
+      EUREKA_INSTANCE_IP_ADDRESS: ${PUBLIC_HOST:?Define PUBLIC_HOST en .env}

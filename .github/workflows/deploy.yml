@@ -1,0 +1,77 @@
+name: CI/CD Ms-Notificaciones
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ms-notificaciones
+  cancel-in-progress: false
+
+env:
+  APP_DIR: apps/ms-notificaciones   # carpeta en el servidor, relativa al home del usuario SSH
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Compilar y probar
+        run: mvn -B verify
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generar .env desde los Secrets
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          EUREKA_URL: ${{ secrets.EUREKA_URL }}
+          API_GATEWAY_URL: ${{ secrets.API_GATEWAY_URL }}
+          PUBLIC_HOST: ${{ secrets.PUBLIC_HOST }}
+        run: |
+          umask 077
+          {
+            printf '%s=%s\n' JWT_SECRET "$JWT_SECRET"
+            printf '%s=%s\n' EUREKA_URL "$EUREKA_URL"
+            printf '%s=%s\n' API_GATEWAY_URL "$API_GATEWAY_URL"
+            printf '%s=%s\n' PUBLIC_HOST "$PUBLIC_HOST"
+          } > .env
+
+      - name: Configurar SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Copiar archivos al servidor
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" "mkdir -p $APP_DIR"
+          rsync -az --delete \
+            --exclude '.git' --exclude '.github' --exclude 'target' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+
+      - name: Desplegar con Docker Compose
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_USER@$SSH_HOST" \
+            "cd $APP_DIR && docker compose up -d --build --remove-orphans && docker image prune -f"
